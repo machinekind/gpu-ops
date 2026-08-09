@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+.ops-state/
+# Captured output. Anything holding remote log text carries resolved paths,
+# job ids and scheduler states, so keep it out of a commit by default.
+*.log
+*.out
+*.err
+*.txt
+nohup.out
+*.local
+.DS_Store
