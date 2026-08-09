@@ -23,8 +23,14 @@ cp .env.example .env    # then fill in your own values
 ln -s "$PWD/ops.sh" ~/.local/bin/gpu-ops
 ```
 
-`~/.local/bin` must be on PATH; on macOS it usually is not until you add it.
-Updating the tool is `git pull` in the clone, nothing else.
+The `gpu-ops` command used throughout this document IS that symlink: there
+is no separate binary and no install step beyond it. The script follows the
+link back to the clone (`readlink` by hand, so it works on macOS too), which
+is how it finds its adapters and the `.env` next to itself. Two consequences:
+the clone is the installation, so moving or deleting it breaks the command
+until you re-link; and updating is `git pull` in the clone, nothing else.
+Any directory on PATH works in place of `~/.local/bin`; on macOS
+`~/.local/bin` usually is not on PATH until you add it.
 
 ## Configuration is two layered files
 
