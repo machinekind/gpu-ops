@@ -4,66 +4,75 @@ Private operations repository for remote GPU work. Installed once, used from
 any consumer repository.
 
 It holds the dispatcher and the backend adapters. No site value and no
-project name is committed here, and no training logic: the job scripts it
-runs (payloads) live in consumer repositories, and this repository only
-validates them, ships them and follows them.
+project name is committed here. The job scripts it runs (payloads) live in
+consumer repositories. This repository validates them, ships them and
+follows them.
 
 ## Install
 
 ```bash
-git clone <this-repo> ~/git/machinekind/gpu-ops
-cd ~/git/machinekind/gpu-ops && ./ops.sh setup
+git clone git@github.com:machinekind/gpu-ops.git ~/git/machinekind/gpu-ops
+cd ~/git/machinekind/gpu-ops
+./ops.sh setup
 ```
 
-`setup` walks `.env.example` interactively, writes `.env`, and offers to link
-the command into `~/.local/bin/gpu-ops`. The manual equivalent:
+`setup` asks about every value in `.env.example`, writes `.env`, and offers
+to create the `gpu-ops` command. The command it creates is a symlink:
 
 ```bash
-cp .env.example .env    # then fill in your own values
-ln -s "$PWD/ops.sh" ~/.local/bin/gpu-ops
+ln -s ~/git/machinekind/gpu-ops/ops.sh ~/.local/bin/gpu-ops
 ```
 
-The `gpu-ops` command used throughout this document IS that symlink: there
-is no separate binary and no install step beyond it. The script follows the
-link back to the clone (`readlink` by hand, so it works on macOS too), which
-is how it finds its adapters and the `.env` next to itself. Two consequences:
-the clone is the installation, so moving or deleting it breaks the command
-until you re-link; and updating is `git pull` in the clone, nothing else.
-Any directory on PATH works in place of `~/.local/bin`; on macOS
-`~/.local/bin` usually is not on PATH until you add it.
+If your shell cannot find `gpu-ops` afterwards, `~/.local/bin` is not on
+PATH. macOS leaves it off by default. Add it in your shell profile:
 
-## Configuration is two layered files
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Any other directory on PATH works the same way.
+
+The script follows the symlink back to the clone. There it finds its
+adapters and its `.env`. The clone is the installation. Moving or deleting
+the clone breaks the command until you link it again. To update, run
+`git pull` in the clone.
+
+To skip the wizard, run `cp .env.example .env` and fill it in yourself.
+
+## Configuration
+
+Two layered files hold every value.
 
 | File | Lives | Holds |
 |---|---|---|
 | `.env` | next to `ops.sh`, gitignored | your machine and site: login, host, partition, storage, tracking key |
 | `.gpu-ops` | at a consumer repository's root, gitignored | that project: payload directory, remote checkout name, and any per-project override of a `.env` key |
 
-A value in `.gpu-ops` wins over `.env`; a variable set in your shell wins
-over both. Key prefixes say who reads what: `OPS_*` is the dispatcher,
-`SLURM_*` only the slurm adapter, `VAST_*` only the vast adapter.
+A value in `.gpu-ops` wins over `.env`. A variable set in your shell wins
+over both. A key's prefix names its reader. The dispatcher reads `OPS_*`,
+the slurm adapter reads `SLURM_*`, the vast adapter reads `VAST_*`.
 
-`gpu-ops` finds the consumer repository the way git finds `.git`: it walks up
-from the working directory to the nearest `.gpu-ops` file. So it works from
-anywhere inside a checkout, and `--repo PATH` points at one explicitly.
+`gpu-ops` finds the consumer repository the way git finds `.git`: it walks
+up from the working directory to the nearest `.gpu-ops` file. It therefore
+works from anywhere inside a checkout. `--repo PATH` names a checkout
+explicitly.
 
-A consumer repository gitignores `.gpu-ops` and commits a `.gpu-ops.example`
-with the project values filled in and the personal ones empty.
-`.gpu-ops.example` in this repository is the generic template.
+A consumer repository gitignores `.gpu-ops` and commits a
+`.gpu-ops.example` with the project values filled in and the personal ones
+empty. `.gpu-ops.example` in this repository is the generic template.
 
-Three other things hold real values and are not committed. `.ops-state/`
-accumulates job ids, payload names and any logs you pull. Each slurm submit
-places a merged copy of the config on the remote account, with restricted
-permissions. Each submit also leaves a job script and a variables file under
-the remote `.ops` directory; the variables file holds every `--export` value
-in plaintext, because the job sources it when it starts. Submits sweep those
-away after `OPS_KEEP_DAYS` (7 by default). If the remote account is shared,
-treat anything you pass with `--export` as readable by the others, and
-rotatable. The output of `status`, `logs` and a refused `submit` contains
-resolved paths and names too. If you capture any of it, send it to
-`.ops-state/` rather than the repo root; `.gitignore` covers the usual
-capture names, but the ignored state directory is the place that is meant to
-hold it.
+Three other places hold real values and are never committed. `.ops-state/`
+accumulates job ids, payload names and pulled logs. Each slurm submit
+places a merged copy of the config on the remote account with restricted
+permissions. Each submit also leaves a job script and a variables file
+under the remote `.ops` directory. The variables file holds every
+`--export` value in plaintext, because the job sources it when it starts.
+Submits sweep those away after `OPS_KEEP_DAYS` days (7 by default). On a
+shared remote account, treat anything you pass with `--export` as readable
+by the others, and rotatable. The output of `status`, `logs` and a refused
+`submit` contains resolved paths and names too. If you capture any of it,
+send it to `.ops-state/`. `.gitignore` covers the usual capture names, and
+the state directory is the place meant to hold them.
 
 ## Verbs
 
@@ -81,8 +90,8 @@ hold it.
 
 ## Worked example
 
-From anywhere inside a consumer checkout, queue a training run and check on
-it:
+Queue a training run from anywhere inside a consumer checkout, then check
+on it:
 
 ```bash
 gpu-ops submit --name loco --gpus 4 --time 06:00:00 \
@@ -92,8 +101,8 @@ gpu-ops status
 ```
 
 `submit` reads the payload's own declaration before anything leaves the
-machine. A misspelled variable, a missing required variable, or too few GPUs
-is refused here, with the declared names printed.
+machine. A misspelled variable, a missing required variable, or too few
+GPUs is refused here, with the declared names printed.
 
 ## Layout
 
@@ -108,5 +117,5 @@ CONTRACT.md                 what a payload must look like
 .ops-state/                 local, ignored: poll timestamps, submit log, pulls
 ```
 
-Everything is bash 3.2 compatible and avoids GNU-only flags: the team runs
+Everything is bash 3.2 and avoids GNU-only flags, because the team runs
 this on macOS and Linux both. Keep new code inside that subset.
