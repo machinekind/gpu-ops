@@ -1,0 +1,37 @@
+# Project file: one per consumer repository, at its root, named .gpu-ops.
+# It is personal and never committed: a consumer repository gitignores
+# .gpu-ops and commits its own .gpu-ops.example with the project values
+# filled in and the personal ones left empty.
+#
+# Same format as .env: plain KEY=VALUE lines, no quotes, no trailing
+# comments on value lines. A value here wins over .env next to gpu-ops, so
+# any key from .env.example may also be set here per project. The keys
+# below are the ones that only make sense per project.
+
+# Where payloads live, relative to this repository's root. A bare payload
+# name on the submit line is looked up here.
+OPS_PAYLOAD_DIR=path/to/payloads
+# The Python project inside this repository: the node-side adds it to
+# PYTHONPATH and looks for pyproject.toml there. Empty: the repository root.
+OPS_PROJECT_DIR=
+# Requirements file, relative to this repository's root, installed into the
+# job venv on a batch node. Empty: nothing is installed and the venv is
+# expected to be provisioned already.
+OPS_REQUIREMENTS=
+# Directory name of the checkout on the remote side. Empty: this
+# repository's directory name.
+OPS_REPO_NAME=
+# Default job name. Empty: the payload's file name.
+OPS_JOB_NAME=
+# Project outputs never pushed to the remote checkout, appended to
+# OPS_RSYNC_EXCLUDES from .env. Same rsync pattern rules.
+OPS_RSYNC_EXTRA=
+
+# Per-person, per-project site values go here too when they differ between
+# projects, e.g.:
+# SLURM_REMOTE_USER=
+# SLURM_NAMESPACE=
+# SLURM_VENV_DIR=
+#
+# A PUBLIC consumer repository commits an example with OPS_ keys only:
+# backend key names in its template would advertise where the jobs run.
