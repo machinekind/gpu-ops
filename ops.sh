@@ -530,6 +530,15 @@ cmd_submit() {
     trap - EXIT INT TERM
     [ "$rc" -eq 0 ] || exit "$rc"
     [ -n "$job_id" ] || die "the backend returned no job id. Treat the job as not submitted and check the backend output above."
+    # The adapter's contract is a job id as its ONLY standard output. Enforce
+    # it here: stray text recorded as an id poisons the submissions log and
+    # every later verb that interpolates the id into a remote command.
+    case "$job_id" in
+        [!0-9]*|*[!0-9A-Za-z_.]*)
+            printf '%s\n' "$job_id" >&2
+            die "the backend printed the text above where a job id belongs. The job may have been queued anyway; check gpu-ops status before resubmitting."
+            ;;
+    esac
 
     record_submit "$backend" "$job_id" "$payload_rel" "$job_name" "$gpus" "$time_limit" \
         export_names export_values
