@@ -623,9 +623,28 @@ cmd_passthrough() {
 # avoid.
 
 cmd_watch() {
-    local backend="${OPS_BACKEND:-}" script
-    [ "$#" -ge 1 ] || die "usage: gpu-ops watch JOB [log-tail-lines]"
-    require_job_id "$1"
+    local backend="" script args=()
+    # Options are taken out here, the way the other verbs do it. The watchdog
+    # reads its first argument as the job id, so an option that reached it
+    # would end the watch in its first second.
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --backend) [ $# -ge 2 ] || die "--backend needs a name"; backend="$2"; shift 2 ;;
+            --repo)    [ $# -ge 2 ] || die "--repo needs a path"; shift 2 ;;
+            -*) die "unknown option $1. Write: gpu-ops watch [--backend NAME] JOB [log-tail-lines]" ;;
+            *) args[${#args[@]}]="$1"; shift ;;
+        esac
+    done
+    [ "${#args[@]}" -ge 1 ] || die "usage: gpu-ops watch [--backend NAME] JOB [log-tail-lines]"
+    [ "${#args[@]}" -le 2 ] || die "watch takes a job id and a line count, got also '${args[2]}'."
+    require_job_id "${args[0]}"
+    # The line count reaches a remote command too.
+    if [ "${#args[@]}" -eq 2 ]; then
+        case "${args[1]}" in
+            ''|*[!0-9]*) die "log-tail-lines must be a whole number, got '${args[1]}'." ;;
+        esac
+    fi
+    backend="${backend:-${OPS_BACKEND:-}}"
     check_backend "$backend"
     script="$OPS_ROOT/adapters/$backend/watchdog.sh"
     [ -f "$script" ] || die "backend '$backend' has no watchdog.sh."
@@ -634,7 +653,7 @@ cmd_watch() {
     OPS_BACKEND="$backend"
     OPS_ADAPTER_DIR="$OPS_ROOT/adapters/$backend"
     export OPS_ROOT OPS_BACKEND OPS_ADAPTER_DIR
-    exec bash "$script" "$@"
+    exec bash "$script" "${args[@]}"
 }
 
 # ---------------------------------------------------------------- describe
