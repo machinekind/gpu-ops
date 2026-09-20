@@ -60,6 +60,12 @@ directory. The payload declares its own inputs in plain shell; gpu-ops reads
 that declaration out of the file, without running it, and checks every
 --export against it before anything leaves this machine. 'describe' prints it.
 
+'pull' copies one path back from the remote checkout. On a backend where
+every job has its own machine, --job says which one. Without it the backend
+uses the one job this machine still has on record, when there is exactly one.
+'watch' also pulls every path listed in OPS_WATCH_PULL while the job runs,
+and once more when it ends.
+
 The consumer repository is found from the working directory: run gpu-ops
 from anywhere inside a checkout that holds a .gpu-ops file, or point at one
 with --repo. Values load in layers: the shell environment wins over
@@ -623,6 +629,11 @@ cmd_watch() {
     check_backend "$backend"
     script="$OPS_ROOT/adapters/$backend/watchdog.sh"
     [ -f "$script" ] || die "backend '$backend' has no watchdog.sh."
+    # A watchdog may call its own adapter, to pull results while the job
+    # runs. Give it the same three values every adapter call gets.
+    OPS_BACKEND="$backend"
+    OPS_ADAPTER_DIR="$OPS_ROOT/adapters/$backend"
+    export OPS_ROOT OPS_BACKEND OPS_ADAPTER_DIR
     exec bash "$script" "$@"
 }
 
