@@ -15,8 +15,10 @@
 #
 # An instance is disposable and billed by the hour, so two rules shape this
 # file. Nothing is left only on the box: the payload writes into the synced
-# checkout and `pull` brings it back. And nothing runs unbounded: every
-# submit arms a deadline that destroys the instance even if the payload never
+# checkout and `pull` brings it back. `gpu-ops watch` pulls the paths in
+# OPS_WATCH_PULL while the job runs, and the spend cap pulls them one last
+# time before it destroys the box. And nothing runs unbounded: every submit
+# arms a deadline that destroys the instance even if the payload never
 # finishes.
 #
 # A rented box belongs to a third party, so no config file ships to it. The
@@ -222,6 +224,10 @@ arm_deadline() {
     mkdir -p "$STATE_DIR"
     file="$STATE_DIR/deadline-$id"
     echo $(( $(date +%s) + secs )) > "$file"
+    # The reaper is a child of this process, so it inherits every exported
+    # value: the config layers, OPS_ROOT and OPS_ADAPTER_DIR. That is how it
+    # knows OPS_WATCH_PULL and where this file is when it pulls before the
+    # destroy.
     nohup bash "$ADAPTER_DIR/reaper.sh" "$id" "$file" >>"$STATE_DIR/reaper-$id.log" 2>&1 &
     echo "spend cap: instance $id is destroyed after ${hours}h. Remove $file to cancel." >&2
 }
