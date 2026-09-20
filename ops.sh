@@ -47,7 +47,7 @@ gpu-ops - submit and follow GPU jobs on a remote scheduler.
                  [--repo PATH] [--export VAR=VALUE ...] -- PAYLOAD
   gpu-ops status [--backend NAME] [JOB]
   gpu-ops logs   [--backend NAME] JOB [--follow]
-  gpu-ops pull   [--backend NAME] RELATIVE_PATH
+  gpu-ops pull   [--backend NAME] [--job JOB] RELATIVE_PATH
   gpu-ops cancel [--backend NAME] JOB
   gpu-ops shell  [--backend NAME]
   gpu-ops describe PAYLOAD
@@ -561,11 +561,18 @@ record_submit() {
 cmd_passthrough() {
     local action="$1"
     shift
-    local backend="" args=()
+    local backend="" job="" args=()
     while [ $# -gt 0 ]; do
         case "$1" in
             --backend) [ $# -ge 2 ] || die "--backend needs a name"; backend="$2"; shift 2 ;;
             --repo)    [ $# -ge 2 ] || die "--repo needs a path"; shift 2 ;;
+            # Only pull takes its job as an option. Its one plain argument is
+            # the path, and a path can look like anything, so the job cannot
+            # be a second plain argument the way it is for the other verbs.
+            --job)
+                [ "$action" = pull ] || die "--job belongs to pull. Write: gpu-ops $action JOB"
+                [ $# -ge 2 ] || die "--job needs a job id"
+                job="$2"; shift 2 ;;
             *) args[${#args[@]}]="$1"; shift ;;
         esac
     done
@@ -583,6 +590,12 @@ cmd_passthrough() {
             require_project
             OPS_REPO="$OPS_PROJECT_ROOT"
             export OPS_REPO
+            # The adapter gets the job as a second argument, after the path.
+            # A backend with one shared checkout for every job ignores it.
+            if [ -n "$job" ]; then
+                require_job_id "$job"
+                args[1]="$job"
+            fi
             ;;
         cancel)
             [ "${#args[@]}" -eq 1 ] || die "cancel needs exactly one job id."
