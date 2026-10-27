@@ -240,11 +240,18 @@ action_submit() {
     [ -f "$PROVISION" ] || die "missing $PROVISION"
 
     local offer id stamp job_local vars_local
-    offer="$(pick_offer)"
-    echo "renting offer $offer" >&2
-    id="$(create_instance "$offer")"
-    echo "instance $id created" >&2
-    arm_deadline "$id"
+    if [ -n "${VAST_INSTANCE:-}" ]; then
+        # Reuse a box this machine already rented, e.g. one that wait_ready gave up on and that
+        # came up later. Its spend cap stays as it was armed when it was created.
+        id="$VAST_INSTANCE"
+        echo "reusing instance $id" >&2
+    else
+        offer="$(pick_offer)"
+        echo "renting offer $offer" >&2
+        id="$(create_instance "$offer")"
+        echo "instance $id created" >&2
+        arm_deadline "$id"
+    fi
     wait_ready "$id"
     echo "instance $id reachable" >&2
 
