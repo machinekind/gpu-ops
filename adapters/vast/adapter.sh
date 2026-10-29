@@ -199,12 +199,25 @@ print(d.get("new_contract") or "")
 }
 
 wait_ready() {
-    local id="$1" deadline waited=0 step=15
+    local id="$1" deadline waited=0 step=15 err
     deadline="${VAST_READY_TIMEOUT:-900}"
     while [ "$waited" -lt "$deadline" ]; do
-        if instance_ssh_url "$id" >/dev/null 2>&1 \
-            && remote "$id" true >/dev/null 2>&1; then
-            return 0
+        if instance_ssh_url "$id" >/dev/null 2>&1; then
+            # stderr is kept: it tells a box that is still booting from one that answered
+            # and refused the key.
+            if err="$(remote "$id" true 2>&1 >/dev/null)"; then
+                return 0
+            fi
+            case "$err" in
+                *"Permission denied"*)
+                    # The box is up; the fault is on this side. Waiting out the deadline
+                    # here once billed an hour of a healthy instance for nothing.
+                    die "instance $id refused the ssh key (Permission denied). The key registered at
+       the provider must be in the agent this shell uses: ssh-add it there (check
+       SSH_AUTH_SOCK; a terminal may use a different agent than this shell).
+       The instance is up and billing. After the key is in place, submit again onto it
+       with VAST_INSTANCE=$id, or destroy it with: gpu-ops cancel $id" ;;
+            esac
         fi
         sleep "$step"
         waited=$(( waited + step ))
