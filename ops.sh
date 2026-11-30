@@ -234,11 +234,13 @@ require_declaration() {
 # element and step suffix is refused.
 require_job_id() {
     local job="${1:-}"
-    # Must start with a digit and hold nothing but digits, letters, _ and .
-    # That admits 12345, 12345_7 and 12345.batch, and admits no character a
-    # shell would act on: no space, quote, semicolon, dollar or star.
+    # Must start with a digit and hold nothing but digits, letters, _ . and -
+    # That admits 12345, 12345_7, 12345.batch and 20260101120000-train (the
+    # brev backend names instances that way), and admits no character a
+    # shell would act on: no space, quote, semicolon, dollar or star. The
+    # leading digit keeps a dash from ever reading as an option.
     case "$job" in
-        ''|[!0-9]*|*[!0-9A-Za-z_.]*)
+        ''|[!0-9]*|*[!0-9A-Za-z_.-]*)
             die "a job id starts with a digit, e.g. 12345, 12345_7, 12345.batch. Got '$job'."
             ;;
     esac
