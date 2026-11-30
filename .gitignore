@@ -11,3 +11,6 @@
 nohup.out
 *.local
 .DS_Store
+# Agent handoff notes. They describe one person's session and the project it
+# served, so they never belong in a commit.
+HANDOFF.md
