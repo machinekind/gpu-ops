@@ -172,8 +172,10 @@ build_job_script() {
     # Not exec: exec would replace this shell and take the preamble's EXIT
     # trap with it, so the sentinel file the watchdog waits for would never
     # be written. Run the payload as a child and let the trap fire after it.
-    printf '\nbash %s/%s\n' \
-        "$(quote_single "$REMOTE_CHECKOUT")" "$(quote_single "$OPS_PAYLOAD")" >> "$dest"
+    # Through WORKDIR, not REMOTE_CHECKOUT: the preamble pins WORKDIR to an
+    # absolute path and ends with a cd into it, so a login-home-relative
+    # REMOTE_CHECKOUT written here literally would miss after that cd.
+    printf '\nbash "$WORKDIR"/%s\n' "$(quote_single "$OPS_PAYLOAD")" >> "$dest"
 }
 
 # The job variables travel as a file the preamble sources, not as a comma

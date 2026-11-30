@@ -24,6 +24,13 @@ fi
 # checkout, so the submit dir is the default.
 WORKDIR="${WORKDIR:-${SLURM_SUBMIT_DIR:-$PWD}}"
 [ -n "$WORKDIR" ] || { echo "ERROR: WORKDIR is empty" >&2; exit 1; }
+# SLURM_REMOTE_ROOT may be login-home-relative, so WORKDIR can arrive as a
+# relative path. Everything below derives a path from it, and this script
+# ends with a cd into it, after which a relative WORKDIR resolves against
+# the wrong directory: the payload call and the exit sentinel both miss.
+# Pin it to an absolute path once, here, before anything uses it.
+WORKDIR="$(cd "$WORKDIR" 2>/dev/null && pwd)" \
+    || { echo "ERROR: WORKDIR does not exist on this node" >&2; exit 1; }
 
 # Fill in any variable the submit did not already export. Plain KEY=VALUE
 # lines. A trailing comment is stripped from the value here but not by the
