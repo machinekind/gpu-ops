@@ -77,6 +77,13 @@ SSH_OPTS="${SLURM_SSH_OPTS:--o BatchMode=yes}"
 # repository path is too long. %C hashes target and user into a fixed name.
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh" 2>/dev/null || true
 SSH_OPTS="$SSH_OPTS -o ControlMaster=auto -o ControlPersist=120 -o ControlPath=$HOME/.ssh/gpu-ops-%C"
+# Keepalives, appended after the configured options so a value in
+# SLURM_SSH_OPTS wins: ssh takes the first occurrence of an option. The
+# alarm below bounds every non-interactive call, but `logs --follow` and
+# `shell` run without one, and without keepalives a dropped connection
+# leaves them holding one of the account's session slots until TCP gives
+# up on its own, hours later.
+SSH_OPTS="$SSH_OPTS -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
 REMOTE_BASE="$SLURM_REMOTE_ROOT/$SLURM_NAMESPACE"
 REMOTE_CHECKOUT="$REMOTE_BASE/$OPS_REPO_NAME"
 REMOTE_OPS_DIR="$REMOTE_BASE/.ops"
@@ -165,8 +172,10 @@ build_job_script() {
     # Not exec: exec would replace this shell and take the preamble's EXIT
     # trap with it, so the sentinel file the watchdog waits for would never
     # be written. Run the payload as a child and let the trap fire after it.
-    printf '\nbash %s/%s\n' \
-        "$(quote_single "$REMOTE_CHECKOUT")" "$(quote_single "$OPS_PAYLOAD")" >> "$dest"
+    # Through WORKDIR, not REMOTE_CHECKOUT: the preamble pins WORKDIR to an
+    # absolute path and ends with a cd into it, so a login-home-relative
+    # REMOTE_CHECKOUT written here literally would miss after that cd.
+    printf '\nbash "$WORKDIR"/%s\n' "$(quote_single "$OPS_PAYLOAD")" >> "$dest"
 }
 
 # The job variables travel as a file the preamble sources, not as a comma
@@ -233,9 +242,12 @@ action_submit() {
 
     # Excluded paths are protected from --delete, so remote logs, run
     # outputs and caches survive a push.
+    # rsync chatter goes to stderr, here and below: submit's stdout is the
+    # job id and nothing else, and openrsync reports skipped deletions on
+    # stdout, which once landed in the captured id.
     build_rsync_excludes
     remote_rsync --delete ${RSYNC_EXCLUDE_ARGS[@]+"${RSYNC_EXCLUDE_ARGS[@]}"} \
-        "$OPS_REPO/" "$DEST:$REMOTE_CHECKOUT/" \
+        "$OPS_REPO/" "$DEST:$REMOTE_CHECKOUT/" >&2 \
         || die "rsync of the checkout failed."
     remote "printf '%s\n' $(quote_single "$local_src") > $(quote_single "$REMOTE_OPS_DIR/sync-stamp-$OPS_REPO_NAME")" || true
 
@@ -243,7 +255,7 @@ action_submit() {
     # carry, so the merged config travels too. No --chmod: macOS openrsync
     # rejects it. The file is created 0600 locally and -a carries the mode.
     if [ -n "${OPS_CONFIG_FILE:-}" ] && [ -f "$OPS_CONFIG_FILE" ]; then
-        remote_rsync "$OPS_CONFIG_FILE" "$DEST:$REMOTE_OPS_DIR/env" \
+        remote_rsync "$OPS_CONFIG_FILE" "$DEST:$REMOTE_OPS_DIR/env" >&2 \
             || die "rsync of the configured values failed."
     fi
 
@@ -269,8 +281,8 @@ action_submit() {
 
     job_remote="$REMOTE_OPS_DIR/job-$stamp.sh"
     vars_remote="$REMOTE_OPS_DIR/vars-$stamp.sh"
-    remote_rsync "$job_local" "$DEST:$job_remote" || die "rsync of the job script failed."
-    remote_rsync "$vars_local" "$DEST:$vars_remote" \
+    remote_rsync "$job_local" "$DEST:$job_remote" >&2 || die "rsync of the job script failed."
+    remote_rsync "$vars_local" "$DEST:$vars_remote" >&2 \
         || die "rsync of the job variables failed."
     rm -f "$job_local" "$vars_local"
     trap - EXIT

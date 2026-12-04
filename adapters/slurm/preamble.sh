@@ -24,6 +24,13 @@ fi
 # checkout, so the submit dir is the default.
 WORKDIR="${WORKDIR:-${SLURM_SUBMIT_DIR:-$PWD}}"
 [ -n "$WORKDIR" ] || { echo "ERROR: WORKDIR is empty" >&2; exit 1; }
+# SLURM_REMOTE_ROOT may be login-home-relative, so WORKDIR can arrive as a
+# relative path. Everything below derives a path from it, and this script
+# ends with a cd into it, after which a relative WORKDIR resolves against
+# the wrong directory: the payload call and the exit sentinel both miss.
+# Pin it to an absolute path once, here, before anything uses it.
+WORKDIR="$(cd "$WORKDIR" 2>/dev/null && pwd)" \
+    || { echo "ERROR: WORKDIR does not exist on this node" >&2; exit 1; }
 
 # Fill in any variable the submit did not already export. Plain KEY=VALUE
 # lines. A trailing comment is stripped from the value here but not by the
@@ -139,11 +146,17 @@ fi
 # sharing one venv rewrite each other's pins. SLURM_VENV_DIR must be your
 # own: the install below writes into whatever venv it is pointed at.
 #
-# The dependency list belongs to the consumer repository. OPS_REQUIREMENTS
-# names its requirements file; when it is empty nothing is installed and the
-# venv is expected to be provisioned already. The project itself is not
-# installed; PYTHONPATH points at it instead, so the venv stays decoupled
-# from the checkout.
+# The dependency list belongs to the consumer repository, in one of two
+# forms. OPS_REQUIREMENTS names a requirements file and pip installs it.
+# Otherwise the project's pyproject.toml, with its lock file when there is
+# one, is the list, and uv syncs the venv to it the way the vast
+# provisioning does: the node then runs the developer's exact pins. uv
+# also replaces a venv whose interpreter does not satisfy requires-python
+# (the login host's python3 can be newer than the project allows), which
+# a plain venv would silently run with. The sync is a no-op once the venv
+# matches, so it runs on every job. The project itself is not installed;
+# PYTHONPATH points at it instead, so the venv stays decoupled from the
+# checkout.
 
 VENV_DIR="${SLURM_VENV_DIR:-$SLURM_PERSIST_DIR/venv-${OPS_REPO_NAME:-default}}"
 
@@ -163,6 +176,25 @@ if [ -n "${OPS_REQUIREMENTS:-}" ]; then
     [ -f "$WORKDIR/$OPS_REQUIREMENTS" ] \
         || { echo "ERROR: OPS_REQUIREMENTS names $OPS_REQUIREMENTS and the checkout has no such file" >&2; exit 1; }
     pip install --quiet -r "$WORKDIR/$OPS_REQUIREMENTS"
+elif [ -f "$PROJECT/pyproject.toml" ]; then
+    # uv lives outside the venv it manages, because it may replace that venv.
+    TOOLS_DIR="${SLURM_TOOLS_DIR:-$SLURM_PERSIST_DIR/tools}"
+    export PATH="$TOOLS_DIR/bin:$PATH"
+    if ! command -v uv >/dev/null 2>&1; then
+        echo "installing uv on persistent storage"
+        python3 -m pip install --quiet --target "$TOOLS_DIR" uv \
+            || { echo "ERROR: uv is not on the node and pip cannot fetch it; provision the venv from a host with network" >&2; exit 1; }
+    fi
+    # Managed interpreters go to persistent storage too, so a requires-python
+    # the node cannot satisfy is downloaded once, not per job.
+    export UV_PROJECT_ENVIRONMENT="$VENV_DIR"
+    export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$SLURM_PERSIST_DIR/uv-python}"
+    echo "syncing the job venv to the project lock"
+    ( cd "$PROJECT" && { uv sync --frozen --no-dev 2>/dev/null || uv sync --no-dev; } ) \
+        || { echo "ERROR: uv sync failed; the venv on persistent storage does not match the checkout" >&2; exit 1; }
+    # uv may have replaced the venv; activate again so PATH points at it.
+    # shellcheck disable=SC1091
+    source "$VENV_DIR/bin/activate"
 fi
 
 export PYTHONPATH="$PROJECT${PYTHONPATH:+:$PYTHONPATH}"
