@@ -62,6 +62,17 @@ A consumer repository gitignores `.gpu-ops` and commits a
 `.gpu-ops.example` with the project values filled in and the personal ones
 empty. `.gpu-ops.example` in this repository is the generic template.
 
+One project value decides whether results survive a rented machine.
+`OPS_WATCH_PULL` lists where the project's results land, as paths relative
+to the checkout root, separated by spaces. While `gpu-ops watch` follows a
+job it pulls each path every `OPS_WATCH_PULL_INTERVAL` seconds (600 by
+default), and once more when the payload ends. On the vast backend the spend
+cap also pulls them one last time before it destroys the instance, for at
+most `VAST_REAPER_PULL_TIMEOUT` seconds. Everything arrives under
+`.ops-state/pulled/`. Left empty, nothing is pulled unless you run
+`gpu-ops pull` yourself. The slurm backend ignores the setting, because its
+storage outlives the job.
+
 Three other places hold real values and are never committed. `.ops-state/`
 accumulates job ids, payload names and pulled logs. Each slurm submit
 places a merged copy of the config on the remote account with restricted
@@ -83,10 +94,10 @@ the state directory is the place meant to hold them.
 | `describe` | Prints a payload's declared inputs, read from the file without running it. |
 | `status` | Shows the queue, or one job. |
 | `logs` | Tails a job's output and error files, `--follow` to keep tailing. |
-| `pull` | Copies one path back from the remote, into this repo's `.ops-state/pulled/`. |
+| `pull` | Copies one path back from the remote, into this repo's `.ops-state/pulled/`. On the vast backend `--job ID` names the instance. Without it, the one instance still on record here is used. |
 | `cancel` | Cancels a job. |
 | `shell` | Opens an interactive session on the remote host. |
-| `watch` | Follows one job to completion by its sentinel file. |
+| `watch` | Follows one job to completion by its sentinel file. On the vast backend it also pulls the `OPS_WATCH_PULL` paths while the job runs and when it ends. |
 | `setup` | Builds `.env` interactively from `.env.example`. |
 
 ## Worked example
@@ -99,6 +110,15 @@ gpu-ops submit --name loco --gpus 4 --time 06:00:00 \
     --export EXPERIMENT=locomotion --export RUN_NAME=loco_1 -- train.sh
 
 gpu-ops status
+```
+
+On the vast backend, keep a watch running for as long as the job does. With
+`OPS_WATCH_PULL` set, the watch is what brings checkpoints home before the
+instance is gone:
+
+```bash
+gpu-ops watch 12345
+gpu-ops pull --job 12345 path/to/results
 ```
 
 `submit` reads the payload's own declaration before anything leaves the

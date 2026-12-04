@@ -124,6 +124,21 @@ Every value from the config layers is exported too. Actions are `submit`,
 as its only standard output and exits non zero when the id cannot be parsed.
 The other actions print text for a human.
 
+`pull` is called as `adapter.sh pull PATH [JOB_ID]`. The job id comes from
+`gpu-ops pull --job ID PATH` and is optional. A backend with one shared
+checkout for every job ignores it, as slurm does. A backend with one machine
+per job needs it, and the vast adapter falls back to `VAST_INSTANCE` and then
+to the single deadline file in `.ops-state/`.
+
+`gpu-ops watch` execs `watchdog.sh` with `OPS_ROOT`, `OPS_BACKEND` and
+`OPS_ADAPTER_DIR` exported, so a watchdog can call its own adapter.
+`OPS_WATCH_PULL` lists the paths a watch brings back and
+`OPS_WATCH_PULL_INTERVAL` is the seconds between pulls. The vast watchdog
+and the vast reaper both honour them by calling `adapter.sh pull`, so there
+is one copy of the transfer logic and one landing place. The slurm watchdog
+does not read them: that storage outlives the job, and that watchdog must
+not read the shared filesystem while a job runs.
+
 Job variables travel in a file, not on the submit line, so a value may contain
 a comma. The slurm backend also ships `OPS_CONFIG_FILE` to the remote account
 for the preamble to read; the vast backend ships nothing of it, because a

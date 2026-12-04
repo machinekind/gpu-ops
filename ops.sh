@@ -47,7 +47,7 @@ gpu-ops - submit and follow GPU jobs on a remote scheduler.
                  [--repo PATH] [--export VAR=VALUE ...] -- PAYLOAD
   gpu-ops status [--backend NAME] [JOB]
   gpu-ops logs   [--backend NAME] JOB [--follow]
-  gpu-ops pull   [--backend NAME] RELATIVE_PATH
+  gpu-ops pull   [--backend NAME] [--job JOB] RELATIVE_PATH
   gpu-ops cancel [--backend NAME] JOB
   gpu-ops shell  [--backend NAME]
   gpu-ops describe PAYLOAD
@@ -59,6 +59,12 @@ relative to the repository root, or as a bare name inside the payload
 directory. The payload declares its own inputs in plain shell; gpu-ops reads
 that declaration out of the file, without running it, and checks every
 --export against it before anything leaves this machine. 'describe' prints it.
+
+'pull' copies one path back from the remote checkout. On a backend where
+every job has its own machine, --job says which one. Without it the backend
+uses the one job this machine still has on record, when there is exactly one.
+'watch' also pulls every path listed in OPS_WATCH_PULL while the job runs,
+and once more when it ends.
 
 The consumer repository is found from the working directory: run gpu-ops
 from anywhere inside a checkout that holds a .gpu-ops file, or point at one
@@ -572,11 +578,18 @@ record_submit() {
 cmd_passthrough() {
     local action="$1"
     shift
-    local backend="" args=()
+    local backend="" job="" args=()
     while [ $# -gt 0 ]; do
         case "$1" in
             --backend) [ $# -ge 2 ] || die "--backend needs a name"; backend="$2"; shift 2 ;;
             --repo)    [ $# -ge 2 ] || die "--repo needs a path"; shift 2 ;;
+            # Only pull takes its job as an option. Its one plain argument is
+            # the path, and a path can look like anything, so the job cannot
+            # be a second plain argument the way it is for the other verbs.
+            --job)
+                [ "$action" = pull ] || die "--job belongs to pull. Write: gpu-ops $action JOB"
+                [ $# -ge 2 ] || die "--job needs a job id"
+                job="$2"; shift 2 ;;
             *) args[${#args[@]}]="$1"; shift ;;
         esac
     done
@@ -594,6 +607,12 @@ cmd_passthrough() {
             require_project
             OPS_REPO="$OPS_PROJECT_ROOT"
             export OPS_REPO
+            # The adapter gets the job as a second argument, after the path.
+            # A backend with one shared checkout for every job ignores it.
+            if [ -n "$job" ]; then
+                require_job_id "$job"
+                args[1]="$job"
+            fi
             ;;
         cancel)
             [ "${#args[@]}" -eq 1 ] || die "cancel needs exactly one job id."
@@ -615,13 +634,37 @@ cmd_passthrough() {
 # avoid.
 
 cmd_watch() {
-    local backend="${OPS_BACKEND:-}" script
-    [ "$#" -ge 1 ] || die "usage: gpu-ops watch JOB [log-tail-lines]"
-    require_job_id "$1"
+    local backend="" script args=()
+    # Options are taken out here, the way the other verbs do it. The watchdog
+    # reads its first argument as the job id, so an option that reached it
+    # would end the watch in its first second.
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --backend) [ $# -ge 2 ] || die "--backend needs a name"; backend="$2"; shift 2 ;;
+            --repo)    [ $# -ge 2 ] || die "--repo needs a path"; shift 2 ;;
+            -*) die "unknown option $1. Write: gpu-ops watch [--backend NAME] JOB [log-tail-lines]" ;;
+            *) args[${#args[@]}]="$1"; shift ;;
+        esac
+    done
+    [ "${#args[@]}" -ge 1 ] || die "usage: gpu-ops watch [--backend NAME] JOB [log-tail-lines]"
+    [ "${#args[@]}" -le 2 ] || die "watch takes a job id and a line count, got also '${args[2]}'."
+    require_job_id "${args[0]}"
+    # The line count reaches a remote command too.
+    if [ "${#args[@]}" -eq 2 ]; then
+        case "${args[1]}" in
+            ''|*[!0-9]*) die "log-tail-lines must be a whole number, got '${args[1]}'." ;;
+        esac
+    fi
+    backend="${backend:-${OPS_BACKEND:-}}"
     check_backend "$backend"
     script="$OPS_ROOT/adapters/$backend/watchdog.sh"
     [ -f "$script" ] || die "backend '$backend' has no watchdog.sh."
-    exec bash "$script" "$@"
+    # A watchdog may call its own adapter, to pull results while the job
+    # runs. Give it the same three values every adapter call gets.
+    OPS_BACKEND="$backend"
+    OPS_ADAPTER_DIR="$OPS_ROOT/adapters/$backend"
+    export OPS_ROOT OPS_BACKEND OPS_ADAPTER_DIR
+    exec bash "$script" "${args[@]}"
 }
 
 # ---------------------------------------------------------------- describe

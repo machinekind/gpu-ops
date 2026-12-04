@@ -26,6 +26,16 @@ OPS_JOB_NAME=
 # Project outputs never pushed to the remote checkout, appended to
 # OPS_RSYNC_EXCLUDES from .env. Same rsync pattern rules.
 OPS_RSYNC_EXTRA=
+# Where this project's results land, as paths relative to this repository's
+# root, separated by spaces. `gpu-ops watch` pulls each one while the job
+# runs and once more when it ends. They arrive under .ops-state/pulled/ next
+# to gpu-ops, the same place `gpu-ops pull` uses. Empty: watch pulls nothing.
+# Set it on a backend whose machine is thrown away after the job. There an
+# unpulled result is lost with the machine.
+OPS_WATCH_PULL=path/to/results
+# Seconds between those pulls. The watch wakes once per OPS_POLL_INTERVAL,
+# so a smaller number here means one pull per poll.
+OPS_WATCH_PULL_INTERVAL=600
 
 # Per-person, per-project site values go here too when they differ between
 # projects, e.g.:

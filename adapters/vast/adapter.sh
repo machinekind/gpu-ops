@@ -5,7 +5,7 @@
 #   submit                  the job description arrives in the OPS_* variables
 #   status [JOB_ID]
 #   logs   JOB_ID [--follow]
-#   pull   PATH             a path relative to the checkout root
+#   pull   PATH [JOB_ID]    a path relative to the checkout root
 #   cancel JOB_ID
 #   shell
 #
@@ -15,8 +15,10 @@
 #
 # An instance is disposable and billed by the hour, so two rules shape this
 # file. Nothing is left only on the box: the payload writes into the synced
-# checkout and `pull` brings it back. And nothing runs unbounded: every
-# submit arms a deadline that destroys the instance even if the payload never
+# checkout and `pull` brings it back. `gpu-ops watch` pulls the paths in
+# OPS_WATCH_PULL while the job runs, and the spend cap pulls them one last
+# time before it destroys the box. And nothing runs unbounded: every submit
+# arms a deadline that destroys the instance even if the payload never
 # finishes.
 #
 # A rented box belongs to a third party, so no config file ships to it. The
@@ -222,6 +224,10 @@ arm_deadline() {
     mkdir -p "$STATE_DIR"
     file="$STATE_DIR/deadline-$id"
     echo $(( $(date +%s) + secs )) > "$file"
+    # The reaper is a child of this process, so it inherits every exported
+    # value: the config layers, OPS_ROOT and OPS_ADAPTER_DIR. That is how it
+    # knows OPS_WATCH_PULL and where this file is when it pulls before the
+    # destroy.
     nohup bash "$ADAPTER_DIR/reaper.sh" "$id" "$file" >>"$STATE_DIR/reaper-$id.log" 2>&1 &
     echo "spend cap: instance $id is destroyed after ${hours}h. Remove $file to cancel." >&2
 }
@@ -234,11 +240,18 @@ action_submit() {
     [ -f "$PROVISION" ] || die "missing $PROVISION"
 
     local offer id stamp job_local vars_local
-    offer="$(pick_offer)"
-    echo "renting offer $offer" >&2
-    id="$(create_instance "$offer")"
-    echo "instance $id created" >&2
-    arm_deadline "$id"
+    if [ -n "${VAST_INSTANCE:-}" ]; then
+        # Reuse a box this machine already rented, e.g. one that wait_ready gave up on and that
+        # came up later. Its spend cap stays as it was armed when it was created.
+        id="$VAST_INSTANCE"
+        echo "reusing instance $id" >&2
+    else
+        offer="$(pick_offer)"
+        echo "renting offer $offer" >&2
+        id="$(create_instance "$offer")"
+        echo "instance $id created" >&2
+        arm_deadline "$id"
+    fi
     wait_ready "$id"
     echo "instance $id reachable" >&2
 
@@ -341,10 +354,36 @@ action_logs() {
         echo '--- exit ---'; cat $(quote_single "$LOG_DIR")/*$id*.exit 2>/dev/null; true"
 }
 
+# Which instance a pull reads. The id given with --job wins, then
+# VAST_INSTANCE. With neither, the deadline files say which instances this
+# machine rented and has not seen destroyed. Exactly one of them is an
+# answer. None or several is a question for the person.
+pull_instance() {
+    local id="${1:-${VAST_INSTANCE:-}}" f found="" count=0
+    if [ -z "$id" ]; then
+        for f in "$STATE_DIR"/deadline-*; do
+            [ -f "$f" ] || continue
+            found="${f##*/deadline-}"
+            count=$(( count + 1 ))
+        done
+        case "$count" in
+            1) id="$found" ;;
+            0) die "pull needs an instance and none is on record here. Write: gpu-ops pull --job <id> <path>" ;;
+            *) die "pull needs an instance and $count are on record here. Write: gpu-ops pull --job <id> <path>" ;;
+        esac
+    fi
+    # The id reaches vastai and an error message. ops.sh checks --job, but
+    # VAST_INSTANCE and a file name arrive unchecked.
+    case "$id" in
+        [!0-9]*|*[!0-9A-Za-z_.]*) die "an instance id starts with a digit. Got '$id'." ;;
+    esac
+    printf '%s' "$id"
+}
+
 action_pull() {
-    local rel="${1:-}" id="${VAST_INSTANCE:-}"
+    local rel="${1:-}" id
     [ -n "$rel" ] || die "pull needs a path relative to the checkout root."
-    [ -n "$id" ] || die "pull needs an instance: VAST_INSTANCE=<id> gpu-ops pull <path>"
+    id="$(pull_instance "${2:-}")" || exit 1
     case "$rel" in
         /*|*..*) die "pull takes a path inside the checkout, not '$rel'." ;;
     esac
