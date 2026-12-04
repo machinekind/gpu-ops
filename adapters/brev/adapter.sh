@@ -315,9 +315,11 @@ action_logs() {
 }
 
 action_pull() {
-    local rel="${1:-}" id="${BREV_INSTANCE:-}"
+    # The dispatcher hands `pull --job NAME` over as a second argument, after
+    # the path. It wins over BREV_INSTANCE, as it does on the vast backend.
+    local rel="${1:-}" id="${2:-${BREV_INSTANCE:-}}"
     [ -n "$rel" ] || die "pull needs a path relative to the checkout root."
-    [ -n "$id" ] || die "pull needs an instance: BREV_INSTANCE=<name> gpu-ops pull <path>"
+    [ -n "$id" ] || die "pull needs an instance: gpu-ops pull --job <name> <path>, or BREV_INSTANCE=<name>"
     case "$rel" in
         /*|*..*) die "pull takes a path inside the checkout, not '$rel'." ;;
     esac
