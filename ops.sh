@@ -234,11 +234,13 @@ require_declaration() {
 # element and step suffix is refused.
 require_job_id() {
     local job="${1:-}"
-    # Must start with a digit and hold nothing but digits, letters, _ and .
-    # That admits 12345, 12345_7 and 12345.batch, and admits no character a
-    # shell would act on: no space, quote, semicolon, dollar or star.
+    # Must start with a digit and hold nothing but digits, letters, _ . and -
+    # That admits 12345, 12345_7, 12345.batch and 20260101120000-train (the
+    # brev backend names instances that way), and admits no character a
+    # shell would act on: no space, quote, semicolon, dollar or star. The
+    # leading digit keeps a dash from ever reading as an option.
     case "$job" in
-        ''|[!0-9]*|*[!0-9A-Za-z_.]*)
+        ''|[!0-9]*|*[!0-9A-Za-z_.-]*)
             die "a job id starts with a digit, e.g. 12345, 12345_7, 12345.batch. Got '$job'."
             ;;
     esac
@@ -530,6 +532,15 @@ cmd_submit() {
     trap - EXIT INT TERM
     [ "$rc" -eq 0 ] || exit "$rc"
     [ -n "$job_id" ] || die "the backend returned no job id. Treat the job as not submitted and check the backend output above."
+    # The adapter's contract is a job id as its ONLY standard output. Enforce
+    # it here: stray text recorded as an id poisons the submissions log and
+    # every later verb that interpolates the id into a remote command.
+    case "$job_id" in
+        [!0-9]*|*[!0-9A-Za-z_.]*)
+            printf '%s\n' "$job_id" >&2
+            die "the backend printed the text above where a job id belongs. The job may have been queued anyway; check gpu-ops status before resubmitting."
+            ;;
+    esac
 
     record_submit "$backend" "$job_id" "$payload_rel" "$job_name" "$gpus" "$time_limit" \
         export_names export_values

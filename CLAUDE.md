@@ -71,8 +71,9 @@ Rules:
   key without a comment is a question without help text.
 - A public consumer repository's committed `.gpu-ops.example` carries `OPS_*`
   keys only. Backend key names (`SLURM_*`, `VAST_*`) stay out of public
-  templates: they advertise where the jobs run. This repository is private,
-  so its own template may name them as override examples.
+  templates: they advertise where the jobs run. This repository ships the
+  adapters, so its own template may name them as override examples: here
+  they say what the tool supports, not where any one project runs.
 - There is no automated leak guard here, on purpose. A guard needs a list of
   what it is guarding, and that list describes the thing being hidden. Keeping
   site values in the gitignored layers is the whole mechanism.

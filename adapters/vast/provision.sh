@@ -63,6 +63,14 @@ mkdir -p "$JAX_COMPILATION_CACHE_DIR"
 # one, which is what keeps a pinned pair intact.
 
 cd "$PROJECT"
+# A rented image does not always ship uv, and a lock file is only honoured
+# by uv: without it the fallback below is a plain pip install that ignores
+# every pin. Fetch uv into the image's own python first; it is one wheel.
+if ! command -v uv >/dev/null 2>&1; then
+    echo "installing uv into the image's python"
+    python3 -m pip install --quiet uv 2>/dev/null || pip install --quiet uv || true
+    export PATH="$(python3 -c 'import sysconfig; print(sysconfig.get_path("scripts"))' 2>/dev/null):$PATH"
+fi
 if [ ! -d .venv ]; then
     echo "creating the job venv in the checkout"
     if command -v uv >/dev/null 2>&1; then

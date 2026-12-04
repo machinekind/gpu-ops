@@ -50,7 +50,8 @@ Two layered files hold every value.
 
 A value in `.gpu-ops` wins over `.env`. A variable set in your shell wins
 over both. A key's prefix names its reader. The dispatcher reads `OPS_*`,
-the slurm adapter reads `SLURM_*`, the vast adapter reads `VAST_*`.
+the slurm adapter reads `SLURM_*`, the vast adapter reads `VAST_*`, the brev
+adapter reads `BREV_*`.
 
 `gpu-ops` finds the consumer repository the way git finds `.git`: it walks
 up from the working directory to the nearest `.gpu-ops` file. It therefore
@@ -108,7 +109,7 @@ GPUs is refused here, with the declared names printed.
 
 ```
 ops.sh                      the single entry point, installed as gpu-ops
-adapters/<backend>/         one directory per backend
+adapters/<backend>/         one directory per backend: slurm, vast, brev
 lib/contract.sh             reads a payload's declaration, without running it
 lib/setup.sh                the .env wizard
 CONTRACT.md                 what a payload must look like

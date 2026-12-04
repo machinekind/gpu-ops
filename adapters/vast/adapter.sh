@@ -245,9 +245,11 @@ action_submit() {
     remote "$id" "mkdir -p $(quote_single "$REMOTE_CHECKOUT") $(quote_single "$REMOTE_OPS_DIR") $(quote_single "$LOG_DIR")" \
         || die "could not create the working directories on instance $id."
 
+    # rsync chatter goes to stderr, here and below: submit's stdout is the
+    # instance id and nothing else.
     build_rsync_excludes
     remote_rsync "$id" --delete ${RSYNC_EXCLUDE_ARGS[@]+"${RSYNC_EXCLUDE_ARGS[@]}"} \
-        "$OPS_REPO/" "root@$SSH_HOST:$REMOTE_CHECKOUT/" \
+        "$OPS_REPO/" "root@$SSH_HOST:$REMOTE_CHECKOUT/" >&2 \
         || die "the checkout did not sync to instance $id."
 
     stamp="$(date +%Y%m%d-%H%M%S)"
@@ -287,9 +289,9 @@ action_submit() {
 
     # No --chmod: macOS openrsync rejects it. Both files are created 0600
     # locally and -a carries the mode.
-    remote_rsync "$id" "$job_local" "root@$SSH_HOST:$REMOTE_OPS_DIR/job-$stamp.sh" \
+    remote_rsync "$id" "$job_local" "root@$SSH_HOST:$REMOTE_OPS_DIR/job-$stamp.sh" >&2 \
         || die "the job script did not sync to instance $id."
-    remote_rsync "$id" "$vars_local" "root@$SSH_HOST:$REMOTE_OPS_DIR/vars-$stamp.sh" \
+    remote_rsync "$id" "$vars_local" "root@$SSH_HOST:$REMOTE_OPS_DIR/vars-$stamp.sh" >&2 \
         || die "the job variables did not sync to instance $id."
     rm -f "$job_local" "$vars_local"
     trap - EXIT
